@@ -1,0 +1,259 @@
+# AdMeta Insights — SMB OS
+
+> Cross-channel marketing intelligence for SMBs. One dashboard. All channels. AI that knows your numbers.
+
+**Built for the Anthropic Hackathon — April 2026**
+
+---
+
+![SMB OS Dashboard](./screenshot.png)
+
+---
+
+## The problem
+
+Marketing data lives in silos. Meta Ads, Google Ads, GA4, and Search Console each have their own dashboards, their own metrics, their own logic. Getting a complete picture means switching between four tools, exporting CSVs, and manually stitching together a story that should be obvious.
+
+Agencies and growth teams waste hours every week collecting data — before any actual analysis begins.
+
+## The solution
+
+AdMeta Insights pulls all your channels into a single interface and hands them to Claude AI. Instead of looking at charts, you ask questions. Instead of writing reports, you run a strategy analysis and get cross-channel recommendations in seconds.
+
+**One interface. All channels. AI that actually knows your numbers.**
+
+---
+
+## What it does
+
+| Module | Description |
+|---|---|
+| Unified Dashboard | Channel health at a glance — spend, sessions, conversions, smart alerts |
+| AI Strategy Engine | Claude reads all live data and writes a full cross-channel strategy report |
+| Chat Assistant | Ask anything — Claude has live tool access to every integrated channel |
+| Meta Ads | Spend, ROAS, CPP, campaign and ad set breakdown |
+| Google Ads | Campaigns, keywords, search terms, quality scores |
+| Google Analytics 4 | Sessions, users, bounce rate, traffic sources, conversions |
+| Search Console | Top queries, pages, devices, paid/organic overlap detection |
+| ERP · Ventas | Revenue, margin, and salesperson ranking from SQL Server ERP |
+| Inventory Intelligence | ABC classification, monthly seasonality index, and velocity analysis |
+| Content Calendar | Plan and schedule content across channels |
+
+---
+
+## Architecture
+
+```
+Meta Ads API ───┐
+Google Ads  ────┤
+GA4         ────┼──► Express (Node.js) ──► Anthropic Managed Agent ──► SSE stream
+Search Console ─┤         │                        │
+ERP (SQL Server)┤    REST API routes      persisted session per conversation
+Magento ────────┘         │
+                     Supabase / SQLite
+                    (cache + history)
+```
+
+### How the AI agent works
+
+The backend registers a **Managed Agent** on Anthropic's server-side runtime — this is the key architectural choice. Each user conversation maps to a persistent agent session:
+
+- No conversation history re-sent on every message (sessions keep state server-side)
+- Custom tools (`meta_ads_*`, `magento_*`, `erp_*`, etc.) are executed by the backend and results returned to the agent
+- The agent reasons over live multi-channel data and streams responses back via SSE
+- Tool calls are surfaced in the frontend with a visual block per invocation
+
+**Agent setup is a one-time operation** (`npm run setup:agent`) that registers the agent definition and tool schemas with Anthropic. After that, the `ANTHROPIC_AGENT_ID` and `ANTHROPIC_ENVIRONMENT_ID` are stored in env and reused across sessions.
+
+---
+
+## Inventory Intelligence
+
+Analyzes 12–24 months of ERP sales history for three demand signals — no external ML service required.
+
+| Analysis | Method | Signal |
+|---|---|---|
+| ABC Classification | Cumulative revenue % (80 / 15 / 5 rule) | A / B / C label per product line |
+| Seasonality Index | Monthly avg vs. overall avg across all years | Peak / normal / low for current month |
+| Velocity Analysis | 90-day unit velocity ratio vs. catalog average | Hot sellers (≥ 2×) · Slow movers (≤ 0.25×) |
+
+All models run in Node.js using arithmetic on SQL data. No Python. No external ML dependencies.
+
+See [ROADMAP.md](./ROADMAP.md) for planned phases: stock visibility, demand forecasting, replenishment suggestions.
+
+---
+
+## Tech stack
+
+| Layer | Stack |
+|---|---|
+| Frontend | React 18 · TypeScript · Vite · Tailwind CSS · Recharts |
+| Backend | Node.js · Express · TypeScript |
+| AI | Anthropic Managed Agents (claude-opus-4-6) — persistent sessions · custom tools · SSE streaming |
+| Database | Supabase (PostgreSQL) — cache · snapshots · conversation history |
+| ERP | SQL Server via `mssql` — direct query on sales view |
+| Ecommerce | Magento REST API |
+| Data sources | Meta Graph API v20.0 · Google Ads API · GA4 Data API · Search Console API |
+| Auth | JWT (httpOnly cookies) · bcrypt |
+| Deploy | Railway (nixpacks) |
+
+---
+
+## Quick start
+
+```bash
+git clone https://github.com/ignaciogomenuka/admetainsights.git
+cd admetainsights
+npm run install:all
+
+# Copy env template and fill in your API keys
+cp backend/.env.example backend/.env
+
+# One-time: register the Managed Agent with Anthropic
+npm run setup:agent
+
+# Start dev servers (frontend :5173, backend :3001)
+npm run dev
+```
+
+---
+
+## Environment variables
+
+Copy `backend/.env.example` to `backend/.env` and fill in:
+
+```env
+# Required
+ANTHROPIC_API_KEY=sk-ant-...
+
+# Generated by npm run setup:agent (one-time)
+ANTHROPIC_AGENT_ID=agent_...
+ANTHROPIC_ENVIRONMENT_ID=env_...
+
+# Meta Ads
+META_ACCESS_TOKEN=EAAxxxxxxxxxx
+META_ADS_ACCOUNT_ID=123456789
+
+# Google Ads
+GOOGLE_ADS_DEVELOPER_TOKEN=...
+GOOGLE_ADS_CLIENT_ID=....apps.googleusercontent.com
+GOOGLE_ADS_CLIENT_SECRET=GOCSPX-...
+GOOGLE_ADS_REFRESH_TOKEN=1//...
+GOOGLE_ADS_CUSTOMER_ID=1234567890
+
+# GA4 (via service account or ADC)
+GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
+GA4_PROPERTY_ID=123456789
+
+# Search Console
+GOOGLE_GSC_CLIENT_ID=....apps.googleusercontent.com
+GOOGLE_GSC_CLIENT_SECRET=GOCSPX-...
+GOOGLE_GSC_REFRESH_TOKEN=1//...
+GSC_SITE_URL=https://example.com/
+
+# ERP (SQL Server — optional, skip if not using ERP module)
+ERP_DB_SERVER=your-server
+ERP_DB_PORT=1433
+ERP_DB_NAME=your_db
+ERP_DB_USER=your_user
+ERP_DB_PASSWORD=your_password
+
+# Magento (optional, skip if not using ecommerce module)
+MAGENTO_BASE_URL=https://your-store.com
+MAGENTO_ACCESS_TOKEN=...
+
+# Auth
+DASHBOARD_EMAIL=admin@example.com
+DASHBOARD_PASSWORD_HASH=$2b$12$...    # generate: npm run hash-password yourpassword
+JWT_SECRET=change-me-to-random-32-chars
+
+# Supabase (optional — falls back to SQLite without this)
+SUPABASE_URL=https://xxxx.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=eyJhbGci...
+```
+
+> **Channel-by-channel notes:**
+> - Google Ads API requires applying for access at [ads.google.com/aw/apicenter](https://ads.google.com/aw/apicenter) — test accounts work immediately
+> - GA4: create a service account in GCP, grant it Viewer on the property, download the JSON
+> - Meta: generate a long-lived token at [developers.facebook.com/tools/explorer](https://developers.facebook.com/tools/explorer) with `ads_read` + `read_insights`
+> - ERP and Magento modules are optional — the dashboard degrades gracefully if those env vars are absent
+
+---
+
+## Database setup (Supabase)
+
+Run the migrations in `supabase/migrations/` via the Supabase SQL editor in order:
+
+```
+001_init.sql            — api_cache, channel_snapshots, conversations, messages
+002_enable_rls.sql      — row-level security policies
+003_calendar_events.sql — content calendar table
+```
+
+Without Supabase, the app falls back to SQLite stored in `./data/` — suitable for local development.
+
+---
+
+## Project structure
+
+```
+admetainsights/
+├── backend/
+│   └── src/
+│       ├── server.ts               # Express app + route registration
+│       ├── routes/
+│       │   ├── chat.ts             # Managed Agent SSE endpoint
+│       │   ├── strategy.ts         # One-shot strategy analysis
+│       │   ├── metaAds.ts          # Meta Ads endpoints
+│       │   ├── googleAds.ts        # Google Ads endpoints
+│       │   ├── analytics.ts        # GA4 endpoints
+│       │   ├── searchConsole.ts    # GSC endpoints
+│       │   ├── erp.ts              # ERP sales endpoints
+│       │   ├── magento.ts          # Magento endpoints
+│       │   ├── inventory.ts        # ABC / seasonality / velocity
+│       │   ├── conversations.ts    # Chat history CRUD
+│       │   └── auth.ts             # JWT login/logout
+│       ├── metaAdsTools.ts         # Meta tool definitions for Managed Agent
+│       ├── magentoTools.ts         # Magento tool definitions
+│       ├── inventoryService.ts     # ABC, seasonality, velocity logic
+│       ├── erpClient.ts            # SQL Server connection
+│       ├── magentoClient.ts        # Magento REST client
+│       ├── ga4Client.ts            # GA4 client
+│       ├── googleAdsClient.ts      # Google Ads client
+│       ├── searchConsoleClient.ts  # GSC client
+│       ├── supabase.ts             # Supabase client + caching layer
+│       └── scripts/
+│           ├── setup-managed-agent.ts    # One-time agent registration
+│           └── hashPassword.ts           # Password hash generator
+├── frontend/
+│   └── src/
+│       ├── App.tsx                 # Tab routing
+│       ├── api.ts                  # 40+ typed API client functions
+│       ├── components/
+│       │   ├── ChatWindow.tsx      # Streaming chat UI
+│       │   ├── ToolCallBlock.tsx   # Tool call visualization
+│       │   ├── dashboard/          # Home + strategy report
+│       │   ├── meta/               # Meta Ads panels
+│       │   ├── gads/               # Google Ads panels
+│       │   ├── analytics/          # GA4 panels
+│       │   ├── gsc/                # Search Console panels
+│       │   ├── erp/                # ERP sales panels
+│       │   ├── magento/            # Ecommerce panels
+│       │   ├── inventory/          # ABC / seasonality / velocity
+│       │   └── calendar/           # Content calendar
+│       └── context/                # DateRange + Toast context
+└── supabase/
+    └── migrations/                 # PostgreSQL schema
+```
+
+---
+
+## Caching strategy
+
+API responses are cached in Supabase's `api_cache` table (or SQLite locally) via the `withCache()` middleware. Each route specifies a TTL in minutes — avoids hammering external APIs on every page load. Channel snapshots go into `channel_snapshots` for historical comparison.
+
+---
+
+## License
+
+MIT

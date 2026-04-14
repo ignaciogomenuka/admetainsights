@@ -1,0 +1,8 @@
+node_modules
+dist
+.env
+.env.local
+e2e/.auth/state.json
+playwright-report
+test-results
+.env.test
