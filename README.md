@@ -6,10 +6,6 @@
 
 ---
 
-![SMB OS Dashboard](./screenshot.png)
-
----
-
 ## The problem
 
 Marketing data lives in silos. Meta Ads, Google Ads, GA4, and Search Console each have their own dashboards, their own metrics, their own logic. Getting a complete picture means switching between four tools, exporting CSVs, and manually stitching together a story that should be obvious.
